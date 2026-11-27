@@ -1,0 +1,86 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.auth import get_current_user, require_roles, require_role
+from app.models.schemas import (
+    User, Batch, BatchStatus, AuditLog, Alert, AlertSeverity,
+    AuditLogResponse, AuditVerifyResponse, AlertResponse, DashboardStats,
+)
+from app.services.audit_service import verify_audit_chain
+
+router = APIRouter(tags=["Audit & Alerts"])
+
+
+# ──────────────────────────────────────────────
+#  Audit Endpoints
+# ──────────────────────────────────────────────
+
+@router.get("/audit", response_model=list[AuditLogResponse])
+@router.get("/audit/", response_model=list[AuditLogResponse])
+def get_audit_log(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("REGULATOR")),
+):
+    """Get the full audit log ordered by timestamp. REGULATOR only."""
+    records = db.query(AuditLog).order_by(AuditLog.timestamp.asc()).all()
+    return [AuditLogResponse.model_validate(r) for r in records]
+
+
+@router.post("/audit/verify", response_model=AuditVerifyResponse)
+def verify_audit(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("REGULATOR")),
+):
+    """
+    Verify the cryptographic hash chain integrity. REGULATOR only.
+    Recalculates all hashes and flags any tampered records.
+    """
+    return verify_audit_chain(db)
+
+
+# ──────────────────────────────────────────────
+#  Alert Endpoints
+# ──────────────────────────────────────────────
+
+@router.get("/alerts", response_model=list[AlertResponse])
+@router.get("/alerts/", response_model=list[AlertResponse])
+def get_alerts(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("REGULATOR")),
+):
+    """Get all alerts ordered by most recent. REGULATOR only."""
+    alerts = db.query(Alert).order_by(Alert.created_at.desc()).all()
+    return [AlertResponse.model_validate(a) for a in alerts]
+
+
+@router.get("/alerts/critical", response_model=list[AlertResponse])
+def get_critical_alerts(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("REGULATOR")),
+):
+    """Get only CRITICAL severity alerts. REGULATOR only."""
+    alerts = (
+        db.query(Alert)
+        .filter(Alert.severity == AlertSeverity.CRITICAL)
+        .order_by(Alert.created_at.desc())
+        .all()
+    )
+    return [AlertResponse.model_validate(a) for a in alerts]
+
+
+@router.post("/alerts/{alert_id}/acknowledge")
+def acknowledge_alert(
+    alert_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("REGULATOR")),
+):
+    """Acknowledge an alert. REGULATOR only."""
+    alert = db.query(Alert).filter(Alert.id == alert_id).first()
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    alert.is_acknowledged = True
+    db.commit()
+    return {"status": "ok", "message": "Alert acknowledged"}
+
+
