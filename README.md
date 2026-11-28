@@ -125,7 +125,4 @@ psql -d pharmamedian -f sql/queries.sql
 
 Backend test scripts cover role-based access control, the audit chain, the full live workflow, the Gemini moderator and the Telegram lifecycle (`test_rbac.py`, `audit_test_suite.py`, `test_full_live_workflow.py`, `test_moderator_gemini.py`, `test_telegram_lifecycle.py`).
 
-## Author
 
-**Sudhan**, B.Tech, RMK Engineering College, Chennai
-GitHub: [sudhangowtham](https://github.com/sudhangowtham)
